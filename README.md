@@ -23,3 +23,52 @@ A fault-tolerant event ticketing and reservation REST API built in **Go** and **
    ```bash
    git clone [https://github.com/Massimo-R/duckgo.git](https://github.com/Massimo-R/duckgo.git)
    cd duckgo
+   ```
+
+2. **Start the API and PostgreSQL database:**
+   ```bash
+   docker compose up --build -d
+   ```
+
+3. **Verify the service is healthy:**
+   ```bash
+   curl http://localhost:8080/health
+   ```
+
+## API Endpoints
+
+### `GET /events/{id}`
+Returns the event name and current remaining ticket inventory.
+
+```bash
+curl http://localhost:8080/events/1
+```
+
+### `POST /book`
+Books a single ticket atomically. Requires a unique `Idempotency-Key` header.
+
+```bash
+curl -X POST http://localhost:8080/book \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: order-12345" \
+  -d '{"event_id": 1, "user_id": "user-1"}'
+```
+
+* **`200 OK`:** Ticket confirmed (`remaining_tickets` decremented).
+* **`409 Conflict`:** Event sold out (`remaining_tickets: 0`).
+* **`X-Idempotent-Replay: true`:** Returned on duplicate retries with the cached response.
+
+## Load Testing with k6
+
+To simulate 200 concurrent virtual users competing for 100 seeded tickets:
+
+```bash
+k6 run loadtest.js
+```
+
+Verify that zero tickets were oversold after the spike:
+
+```bash
+curl http://localhost:8080/events/1
+# Expected: {"available_tickets":0,"id":"1","name":"Champions Final - Section A"}
+```
